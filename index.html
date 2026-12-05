@@ -49,7 +49,8 @@
   .items th { text-align:left; font-size:12px; color:var(--muted); padding:4px; }
   .items td { padding:3px; vertical-align:top; }
   .items td input, .items td select { padding:7px 8px; }
-  .items .ln { width:120px; } .items .n { width:76px; } .items .r { width:110px; } .items .x { width:40px; }
+  .items .ln { width:120px; } .items .dt { width:150px; }
+  @media (min-width:701px){ .items.dated .n { width:54px; } .items.dated .r { width:84px; } .items.dated .dt { width:140px; } .items.dated td.d { min-width:124px; } .items .dfield .dpick { flex:0 0 32px; font-size:15px; } .items .dfield .dtext { padding-left:7px; padding-right:4px; min-width:0; } .items.dated td.amt { font-size:13px; } } .items .n { width:76px; } .items .r { width:110px; } .items .x { width:40px; }
   .items .amt { width:110px; text-align:right; padding-top:11px; font-variant-numeric:tabular-nums; }
   .hint { font-size:12px; color:var(--muted); }
   .status { font-size:12px; padding:3px 9px; border-radius:999px; font-weight:600; display:inline-block; white-space:nowrap; }
@@ -175,7 +176,7 @@
   .doc .parties p { margin:0; line-height:1.45; white-space:pre-line; }
   .doc table.li { width:100%; border-collapse:collapse; margin-top:6px; }
   .doc table.li th { background:var(--accent); color:#fff; text-align:left; padding:8px 10px; font-size:12px; }
-  .doc table.li td { padding:8px 10px; border-bottom:1px solid #eee; vertical-align:top; }
+  .doc table.li td { padding:8px 10px; border-bottom:1px solid #eee; vertical-align:top; white-space:pre-line; }
   .doc table.li .num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .doc .tot { margin-left:auto; width:300px; margin-top:12px; border-collapse:collapse; }
   .doc .tot td { padding:5px 10px; } .doc .tot td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
@@ -230,6 +231,7 @@
     .items thead { display:none; }
     .items tr { display:grid; grid-template-columns:1fr 1fr 1fr 40px; gap:4px; border-bottom:1px solid var(--line); padding:6px 0; }
     .items td.d { grid-column:1 / -1; }
+    .items.dated td.dt { grid-column:1 / -1; }
     .items .n, .items .r, .items .amt { width:auto; }
     .items td.amt { grid-column:1 / 4; text-align:left; padding-top:2px; }
     .items.pay tr { grid-template-columns:1fr 1fr 40px; }
@@ -376,9 +378,10 @@
               <button class="btn sm owner-only" onclick="addItem()">+ Blank line</button>
             </div>
           </div>
+          <label style="flex-direction:row; align-items:center; gap:8px; font-size:13px; font-weight:500; margin:4px 0 8px"><input type="checkbox" id="f-dated" style="width:20px; min-height:20px; flex:none" onchange="toggleDated(this.checked)"><span>Items on different days <span class="hint">— adds a date to each line (e.g. ice taken through the week)</span></span></label>
           <div id="bookWarn"></div>
           <p class="hint staff-only" id="staffItemHint">Add items with “+ Add from price list”. Prices come from the price list; ask an owner if one needs changing.</p>
-          <table class="items"><thead><tr><th>Description</th><th class="n">Qty</th><th class="n daysCol">Days</th><th class="r">Rate (J$)</th><th class="amt">Amount</th><th class="x"></th></tr></thead>
+          <table class="items" id="itemTable"><thead><tr><th>Description</th><th class="dt dateCol">Date</th><th class="n">Qty</th><th class="n daysCol">Days</th><th class="r">Rate (J$)</th><th class="amt">Amount</th><th class="x"></th></tr></thead>
           <tbody id="itemBody"></tbody></table>
           <div class="grid" style="margin-top:14px">
             <label class="owner-only">Discount (J$)<input type="number" step="any" min="0" id="f-discount" inputmode="decimal"></label>
@@ -530,6 +533,12 @@
           <table class="list tight"><thead><tr><th>No.</th><th class="hm">Date</th><th>Status</th><th class="num">Total</th><th class="num">Balance</th></tr></thead>
           <tbody id="cuBody"></tbody></table>
         </div>
+        <div class="card owner-only" id="billCard">
+          <h2>Bills</h2>
+          <p class="hint" style="margin:0 0 10px">One itemised bill for everything this customer still owes, with its own number. Payments recorded on a bill clear the invoices for you, oldest first.</p>
+          <div id="billNew"></div>
+          <table class="list tight" style="margin-top:8px"><tbody id="billList"></tbody></table>
+        </div>
         <div class="card">
           <h2>Statement</h2>
           <div class="row">
@@ -549,6 +558,40 @@
     </div>
   </section>
 
+  <!-- ===== BILL ===== -->
+  <section class="view" id="v-bill">
+    <button class="btn link" onclick="show('customer')" style="margin-bottom:10px" id="blBack">← Customer</button>
+    <div class="split">
+      <div>
+        <div class="card">
+          <h2 id="blTitle" style="margin-bottom:4px"></h2>
+          <div class="hint" id="blInfo"></div>
+          <div class="stats" id="blStats" style="margin:14px 0 4px"></div>
+          <div class="row" style="margin-top:6px">
+            <button class="btn pri" id="blPayBtn" onclick="billPayment()">Record payment</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Payments on this bill</h2>
+          <table class="items pay"><tbody id="blPays"></tbody></table>
+        </div>
+        <div class="card">
+          <div class="row" id="blShowing" style="justify-content:space-between; align-items:center; margin-bottom:8px"></div>
+          <div class="row">
+            <button class="btn pri" onclick="outImage('bill')">Save image</button>
+            <button class="btn" onclick="outWhatsApp('bill')">WhatsApp</button>
+            <button class="btn" onclick="outPDF('bill')">PDF</button>
+            <button class="btn" onclick="outPrint('bill')">Print</button>
+          </div>
+          <div class="row" style="margin-top:14px"><button class="btn del sm" onclick="deleteBill()">Delete bill</button></div>
+        </div>
+      </div>
+      <div class="sticky-prev">
+        <div class="docwrap"><div class="doc" id="billDoc"></div></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== REPORTS ===== -->
   <section class="view" id="v-reports">
     <div class="row" style="margin-bottom:14px">
@@ -559,7 +602,7 @@
       <div class="tscroll"><table class="list tight"><thead><tr><th>Business line</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num hm">Deposits kept</th><th class="num">Still owed</th><th class="num">Spent</th><th class="num">Net</th></tr></thead>
       <tbody id="rBody"></tbody></table></div>
     </div>
-    <p class="hint" style="margin-top:-6px">Each invoice is split across business lines by its items (set on the price list), so ice sold on a rental invoice counts under Ice. Discounts come off Rentals unless the invoice has no rental items. The delivery charge on each invoice shows as its own Delivery row. Deposits count under the invoice's own line. “Spent” is expenses dated in the period (General = shared costs). “Net” is money collected minus money spent. “Invoiced” counts invoices dated in the period (not quotes, not cancelled; deposits excluded). “Collected” counts payments received in the period, deposits included. “Still owed” is today's unpaid balance on that period's invoices.</p>
+    <p class="hint" style="margin-top:-6px">Each invoice is split across business lines by its items (set on the price list), so ice sold on a rental invoice counts under Ice. Discounts come off Rentals unless the invoice has no rental items. The delivery charge on each invoice shows as its own Delivery row. Lines with their own date (items on different days) count in the month of that date. Deposits count under the invoice's own line. “Spent” is expenses dated in the period (General = shared costs). “Net” is money collected minus money spent. “Invoiced” counts invoices dated in the period (not quotes, not cancelled; deposits excluded). “Collected” counts payments received in the period, deposits included. “Still owed” is today's unpaid balance on that period's invoices.</p>
     <div class="card">
       <h2>Export for your accountant</h2>
       <p class="hint" style="margin-top:-6px">Spreadsheet files (CSV) for the period picked above. They open in Excel and Google Sheets.</p>
@@ -694,6 +737,8 @@
         <label>Next quote no.<input type="number" min="1" data-s="nextQ"></label>
         <label>Receipt prefix<input data-s="rcPrefix"></label>
         <label>Next receipt no.<input type="number" min="1" data-s="nextRc"></label>
+        <label>Bill prefix<input data-s="blPrefix"></label>
+        <label>Next bill no.<input type="number" min="1" data-s="nextBl"></label>
         <label>Payment due (days after invoice date, 0 = same day)<input type="number" min="0" data-s="dueDays"></label>
       </div>
       <div class="grid" style="margin-top:10px">
@@ -753,7 +798,7 @@ const DEFAULT_SETTINGS = {
   address: "71 Caledonia Road\nMandeville, Manchester",
   phone: "876-232-4477", email: "", trn: "", logo: PV_LOGO, logoHasName: "1", logoV2: 1,
   accent: "#e8318a",
-  invPrefix: "PV-", nextInv: 1, qPrefix: "QT-", nextQ: 1, rcPrefix: "RC-", nextRc: 1, dueDays: 0, dueV2: 1,
+  invPrefix: "PV-", nextInv: 1, qPrefix: "QT-", nextQ: 1, rcPrefix: "RC-", nextRc: 1, blPrefix: "BL-", nextBl: 1, dueDays: 0, dueV2: 1,
   taxOn: "0", taxLabel: "GCT", taxRate: 15, showDays: "1",
   lines: "Rentals, Ice, Bar, Other", linesV2: 1,
   payment: "Cash, Lynk or bank transfer to:\nBank: \nAccount name: Pinky's Ventures Limited\nAccount #: ",
@@ -779,6 +824,18 @@ function itemLine(it, d){ const c = catFor(it); return c && c.line && lineList()
 // Share of an invoice's total per business line, e.g. {Rentals:0.8, Ice:0.2}.
 // Items count to their price-list line. A discount comes off Rentals (only spread over the other lines if
 // there are no rental items, or it's bigger than the rental amount). The delivery charge counts as Delivery; tax is shared by value.
+// Same split, but also by date: [{l, dt, f}] — dated lines count on their own date, everything else on the invoice date
+function dateParts(d){
+  const sh = lineSplit(d), out = [];
+  const byLine = {};
+  d.items.forEach(it => { const a = lineAmt(it); if (a > 0) { const l = itemLine(it, d), dt = it.date || d.date; (byLine[l] = byLine[l] || {})[dt] = (byLine[l][dt] || 0) + a; } });
+  for (const l in sh) {
+    const ds = byLine[l], tot = ds ? Object.values(ds).reduce((a,v) => a + v, 0) : 0;
+    if (!ds || !tot) out.push({l, dt:d.date, f:sh[l]});
+    else for (const dt in ds) out.push({l, dt, f: sh[l] * ds[dt] / tot});
+  }
+  return out;
+}
 function lineSplit(d){
   const m = {}; let sub = 0;
   d.items.forEach(it => { const a = lineAmt(it); if (a > 0) { const l = itemLine(it, d); m[l] = (m[l] || 0) + a; sub += a; } });
@@ -798,11 +855,12 @@ function lineSplit(d){
   return out;
 }
 let EXP = [];
-let S, CAT, CATU = 0, DOCS, cur = null, mem = null, PV = {kind:'invoice'}, CUST = '';
+let S, CAT, CATU = 0, DOCS, cur = null, mem = null, PV = {kind:'invoice'}, CUST = '', BILL = '', BPV = {kind:'bill'};
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 function migrateDoc(d){
   if (d.deleted) return d;
+  if (d.type === 'Bill') { d.payments = d.payments || []; d.invIds = d.invIds || []; d.invNos = d.invNos || []; d.items = []; if (!d.client) d.client = {name:''}; if (!d.updated) d.updated = d.created || 1; return d; }
   if (!d.client) d.client = {name:'', phone:'', email:'', addr:''};
   if (!d.event) d.event = {date:'', ret:'', loc:''};
   if (!d.items) d.items = [];
@@ -887,6 +945,7 @@ function askForm(title, text, fields, okLabel, validate){
     $('#mForm').innerHTML = fields.map(fd => `<label>${esc(fd.label)}${fd.options
       ? `<select data-f="${fd.name}">${fd.options.map(o => `<option${o === fd.value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
       : `<input data-f="${fd.name}" type="${fd.type || 'text'}" value="${esc(fd.value || '')}"${fd.inputmode ? ` inputmode="${fd.inputmode}"` : ''}${fd.disabled ? ' disabled' : ''} autocomplete="${fd.type === 'password' ? 'new-password' : 'off'}" autocapitalize="none" spellcheck="false">`}</label>`).join('');
+    enhanceDates($('#mForm'));
     $('#mBtns').innerHTML = '';
     const vals = () => { const o = {}; $('#mForm').querySelectorAll('[data-f]').forEach(el => o[el.dataset.f] = el.value); return o; };
     const done = v => { m.hidden = true; document.removeEventListener('keydown', onKey); resolve(v); };
@@ -900,7 +959,8 @@ function askForm(title, text, fields, okLabel, validate){
   });
 }
 function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2600); }
-const live = () => DOCS.filter(d => !d.deleted);
+const live = () => DOCS.filter(d => !d.deleted && d.type !== 'Bill');
+const liveBills = () => DOCS.filter(d => !d.deleted && d.type === 'Bill');
 // Only touch the DOM when content really changed, so a button being tapped isn't replaced mid-tap
 function setHTML(el, html){ if (el._h !== html) { el.innerHTML = html; el._h = html; } }
 const lineAmt = i => num(i.qty) * (S.showDays === '1' ? (num(i.days)||1) : 1) * num(i.rate);
@@ -944,16 +1004,19 @@ function parseDMY(t){
   if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
   return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 }
-function enhanceDates(){
+function enhanceDates(root){
   const VD = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-  document.querySelectorAll('input[type=date]').forEach(nat => {
+  (root || document).querySelectorAll('input[type=date]:not(.dnative)').forEach(nat => {
     const wrap = document.createElement('span'); wrap.className = 'dfield';
     const txt = document.createElement('input'); txt.className = 'dtext'; txt.placeholder = 'dd/mm/yyyy'; txt.inputMode = 'numeric'; txt.autocomplete = 'off'; txt.setAttribute('aria-label', (nat.closest('label') || {}).textContent || 'Date');
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dpick'; btn.textContent = '📅'; btn.title = 'Pick a date'; btn.setAttribute('aria-label', 'Pick a date');
     nat.parentNode.insertBefore(wrap, nat); wrap.append(txt, btn, nat); nat.classList.add('dnative'); nat.tabIndex = -1;
+    if (nat.title) txt.setAttribute('aria-label', nat.title);
+    txt.value = fmtDate(VD.get.call(nat));
     // keep the visible box in step whenever the app sets the value in code
     Object.defineProperty(nat, 'value', { get(){ return VD.get.call(nat); }, set(v){ VD.set.call(nat, v); txt.value = fmtDate(v); txt.classList.remove('bad'); } });
-    const fire = () => { nat.dispatchEvent(new Event('input', {bubbles:true})); nat.dispatchEvent(new Event('change', {bubbles:true})); };
+    let typing = false;   // while the person is typing, don't rewrite their box (e.g. '03/12/20' is briefly a valid 2020 date)
+    const fire = () => { typing = true; try { nat.dispatchEvent(new Event('input', {bubbles:true})); nat.dispatchEvent(new Event('change', {bubbles:true})); } finally { typing = false; } };
     txt.addEventListener('input', () => {
       const iso = parseDMY(txt.value);
       if (iso === null) { txt.classList.toggle('bad', txt.value.replace(/\D/g, '').length >= 6); return; }
@@ -961,7 +1024,7 @@ function enhanceDates(){
       if (iso !== VD.get.call(nat)) { VD.set.call(nat, iso); fire(); }
     });
     txt.addEventListener('blur', () => { const iso = parseDMY(txt.value); if (iso === null) { txt.value = fmtDate(VD.get.call(nat)); txt.classList.remove('bad'); } else txt.value = fmtDate(iso); });
-    nat.addEventListener('change', () => { txt.value = fmtDate(VD.get.call(nat)); txt.classList.remove('bad'); });
+    nat.addEventListener('change', () => { if (typing) return; txt.value = fmtDate(VD.get.call(nat)); txt.classList.remove('bad'); });
     btn.addEventListener('click', () => { try { nat.showPicker(); } catch(e) { nat.style.pointerEvents = 'auto'; nat.focus(); nat.click(); setTimeout(() => nat.style.pointerEvents = '', 500); } });
   });
 }
@@ -971,16 +1034,17 @@ enhanceDates();
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
 function show(v){
   if (needsLogin() && v !== 'login') v = 'login';
-  if (!isOwner() && ['reports','items','stock','expenses','expense'].includes(v)) v = 'list';
+  if (!isOwner() && ['reports','items','stock','expenses','expense','bill'].includes(v)) v = 'list';
   document.body.classList.toggle('editing', v === 'edit');
   document.body.classList.toggle('login', v === 'login');
   if (v === 'login') prepLogin();
-  const navV = v === 'customer' ? 'customers' : v === 'items' ? 'stock' : v === 'expense' ? 'expenses' : v;
+  const navV = v === 'customer' || v === 'bill' ? 'customers' : v === 'items' ? 'stock' : v === 'expense' ? 'expenses' : v;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === navV));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   if (v === 'list') renderList();
   if (v === 'customers') renderCustomers();
   if (v === 'customer') renderCustomer();
+  if (v === 'bill') renderBill();
   if (v === 'reports') renderReports();
   if (v === 'jobs') renderJobs();
   if (v === 'stock') renderStock();
@@ -993,7 +1057,7 @@ function show(v){
 /* ---- phone back button: step back through pages instead of leaving the app ---- */
 let curView = 'list', NAV_POP = false, exitArmed = 0;
 try { history.replaceState({pv:1, root:1}, ''); } catch(e){}
-function navState(v){ return {pv:1, v, cust: CUST || ''}; }
+function navState(v){ return {pv:1, v, cust: CUST || '', bill: BILL || ''}; }
 function navTrack(v){
   const prev = curView; curView = v;
   if (NAV_POP) return;
@@ -1028,6 +1092,7 @@ window.addEventListener('popstate', e => {
   if (v === 'edit' && !cur) v = 'list';
   if (v === 'expense' && !curExp) v = 'expenses';
   if (v === 'customer') { if (st.cust) CUST = st.cust; else v = 'customers'; }
+  if (v === 'bill') { const b = st.bill && liveBills().find(x => x.id === st.bill); if (b) { BILL = b.id; BPV = {kind:'bill'}; } else v = CUST ? 'customer' : 'customers'; }
   if (v === curView) { try { history.back(); } catch(e){} return; }   // stale page (e.g. a closed invoice) — keep going back
   NAV_POP = true; show(v); NAV_POP = false;
 });
@@ -1178,20 +1243,36 @@ function savedNote(){ if (!cur) return; $('#savedNote').textContent = cur._new ?
 function renderItems(){
   const sd = S.showDays === '1';
   document.querySelectorAll('.daysCol').forEach(e => e.style.display = sd ? '' : 'none');
+  const dl = isDated(cur); $('#f-dated').checked = dl; $('#itemTable').classList.toggle('dated', dl);
+  document.querySelectorAll('.dateCol').forEach(e => e.style.display = dl ? '' : 'none');
   $('#itemBody').innerHTML = cur.items.map((it,i) => `<tr>
     <td class="d"><input value="${esc(it.desc)}" placeholder="Description" data-i="${i}" data-k="desc"${isOwner() ? '' : ' readonly'}></td>
+    <td class="dt" style="${dl?'':'display:none'}"><input type="date" value="${esc(it.date || '')}" data-i="${i}" data-k="date" title="Date of this line" aria-label="Date of this line"></td>
     <td class="n"><input type="number" step="any" min="0" inputmode="decimal" value="${esc(it.qty)}" data-i="${i}" data-k="qty" title="Qty" placeholder="Qty"></td>
     <td class="n" style="${sd?'':'display:none'}"><input type="number" step="any" min="0" inputmode="decimal" value="${esc(it.days)}" data-i="${i}" data-k="days" title="Days — leave blank for items not charged per day (shows —)" placeholder="—"></td>
     <td class="r"><input type="number" step="any" min="0" inputmode="decimal" value="${esc(it.rate)}" data-i="${i}" data-k="rate" placeholder="Rate"${isOwner() ? '' : ' readonly title="Price comes from the price list"'}></td>
     <td class="amt" id="amt${i}">${money(lineAmt(it))}</td>
     <td class="x"><button class="btn sm" onclick="delItem(${i})" title="Remove line" aria-label="Remove line">✕</button></td></tr>`).join('');
-  $('#itemBody').querySelectorAll('input').forEach(inp => inp.addEventListener('input', e => {
+  $('#itemBody').querySelectorAll('input').forEach(inp => inp.addEventListener(inp.type === 'date' ? 'change' : 'input', e => {
     const i = +e.target.dataset.i, k = e.target.dataset.k; cur.items[i][k] = e.target.value;
     if (k === 'desc') delete cur.items[i].catId;
     $('#amt' + i).textContent = money(lineAmt(cur.items[i])); changed();
   }));
+  enhanceDates($('#itemBody'));
 }
-function addItem(it){ cur.items.push(it || {desc:'', qty:1, days:1, rate:''}); renderItems(); changed(); }
+function addItem(it){ it = it || {desc:'', qty:1, days:1, rate:''}; if (isDated(cur) && !it.date) it.date = nextLineDate(); cur.items.push(it); renderItems(); changed(); }
+// Lines on different days: each item carries its own date (shown on the invoice, and Reports count it in that month)
+function isDated(d){ return !!(d.datedLines || (d.items || []).some(i => i.date)); }
+function nextLineDate(){ const ds = cur.items.map(i => i.date).filter(Boolean); return ds.length ? ds[ds.length - 1] : (cur.date || today()); }
+async function toggleDated(on){
+  if (on) { cur.datedLines = true; cur.items.forEach(i => { if (!i.date && (i.desc || num(i.rate))) i.date = cur.date || today(); }); }
+  else {
+    if (cur.items.some(i => i.date) && !(await ask('Remove the dates from every line?', 'The lines stay; only their dates are cleared.', [CANCEL, {label:'Remove dates', cls:'del', value:1}]))) { $('#f-dated').checked = true; return; }
+    delete cur.datedLines; cur.items.forEach(i => delete i.date);
+  }
+  renderItems(); changed();
+}
+const shortDate = iso => iso ? fmtDate(iso) : '';
 function delItem(i){ cur.items.splice(i,1); if (!cur.items.length && isOwner()) cur.items.push({desc:'', qty:1, days:1, rate:''}); renderItems(); changed(); }
 function refreshQuickAdd(){
   $('#quickAdd').innerHTML = '<option value="">+ Add from price list…</option>' + CAT.filter(c => c.name).map(c => `<option value="${c.id}">${esc(c.name)} — ${money(c.rate)}</option>`).join('');
@@ -1200,6 +1281,7 @@ $('#quickAdd').onchange = e => { const c = CAT.find(x => x.id === e.target.value
   const blank = cur.items.length === 1 && !cur.items[0].desc && !num(cur.items[0].rate);
   const days = cur.event.date && cur.event.ret ? Math.max(1, Math.round((new Date(cur.event.ret) - new Date(cur.event.date)) / 864e5)) : 1;
   const it = {desc:c.name, qty:1, days: c.perDay === false ? '' : days, rate:c.rate, catId:c.id};
+  if (isDated(cur)) it.date = nextLineDate();
   if (blank) { cur.items[0] = it; renderItems(); changed(); } else addItem(it);
   const rows = $('#itemBody').querySelectorAll('tr'); const q = rows[rows.length - 1].querySelector('[data-k=qty]'); if (q) { q.focus(); q.select(); }
 } e.target.value = ''; };
@@ -1211,7 +1293,7 @@ function renderPayments(){
   $('#payTotals').textContent = `Paid ${money(t.paid)} · Balance ${money(t.bal)}`;
   $('#paidNowBtn').hidden = t.bal <= 0.005 || cur.status === 'Cancelled';
   setHTML($('#payBody'), cur.payments.length ? cur.payments.map((p,i) => `<tr>
-    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}${p.by ? `<span class="hint"> · by ${esc(p.by)}</span>` : ''}</td>
+    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}${p.bill ? `<span class="hint"> · via bill ${esc(p.bill)}</span>` : ''}${p.by ? `<span class="hint"> · by ${esc(p.by)}</span>` : ''}</td>
     <td class="amt" style="padding-top:8px">${money(p.amount)}</td>
     <td style="white-space:nowrap"><button class="btn sm" onclick="showReceipt('${p.id}')">Receipt${p.receiptNo ? ' ' + esc(p.receiptNo) : ''}</button></td>
     <td class="x"><button class="btn sm" onclick="delPayment(${i})" aria-label="Remove payment">✕</button></td></tr>`).join('')
@@ -1342,10 +1424,7 @@ function hoLines(d){
 }
 function invoiceModel(d){
   const t = totals(d), sd = S.showDays === '1', isQ = d.type === 'Quote', st = effStatus(d);
-  const items = d.items.filter(i => i.desc || num(i.rate));
-  const cols = sd ? [['Description',.46,'l'],['Qty',.09,'r'],['Days',.09,'r'],['Rate',.16,'r'],['Amount',.20,'r']]
-                  : [['Description',.55,'l'],['Qty',.10,'r'],['Rate',.15,'r'],['Amount',.20,'r']];
-  const rows = items.map(i => sd ? [i.desc, String(num(i.qty)), daysTxt(i), money(i.rate), money(lineAmt(i))] : [i.desc, String(num(i.qty)), money(i.rate), money(lineAmt(i))]);
+  const {cols, rows} = itemTable(d);
   const tot = [{k:'Subtotal', v:money(t.sub)}];
   if (t.disc) tot.push({k:'Discount', v:'−' + money(t.disc)});
   if (t.del) tot.push({k:'Delivery / setup', v:money(t.del)});
@@ -1374,7 +1453,12 @@ function invoiceModel(d){
     stamp: !isQ && st === 'Paid' ? 'PAID' : d.status === 'Cancelled' ? 'CANCELLED' : null };
 }
 function itemTable(d){
-  const sd = S.showDays === '1', items = d.items.filter(i => i.desc || num(i.rate));
+  const sd = S.showDays === '1', items = d.items.filter(i => i.desc || num(i.rate)), dl = isDated(d);
+  if (dl) return {
+    cols: sd ? [['Date',.14,'l'],['Description',.34,'l'],['Qty',.08,'r'],['Days',.08,'r'],['Rate',.16,'r'],['Amount',.20,'r']]
+             : [['Date',.15,'l'],['Description',.41,'l'],['Qty',.09,'r'],['Rate',.15,'r'],['Amount',.20,'r']],
+    rows: items.map(i => sd ? [shortDate(i.date), i.desc, String(num(i.qty)), daysTxt(i), money(i.rate), money(lineAmt(i))] : [shortDate(i.date), i.desc, String(num(i.qty)), money(i.rate), money(lineAmt(i))])
+  };
   return {
     cols: sd ? [['Description',.46,'l'],['Qty',.09,'r'],['Days',.09,'r'],['Rate',.16,'r'],['Amount',.20,'r']]
              : [['Description',.55,'l'],['Qty',.10,'r'],['Rate',.15,'r'],['Amount',.20,'r']],
@@ -1415,7 +1499,7 @@ function receiptModel(d, p){
     if (p.by) left.push({label:'Received by', text:p.by});
     return Object.assign(base, {cols:tb.cols, rows:tb.rows, empty:'', totals:tot, left, right:[], stamp:'PAID IN FULL'});
   }
-  const forText = d.items.filter(i => i.desc).map(i => `${num(i.qty)} × ${i.desc}`).join(', ');
+  const forText = d.items.filter(i => i.desc).map(i => `${num(i.qty)} × ${i.desc}${i.date ? ' (' + shortDate(i.date) + ')' : ''}`).join(', ');
   return Object.assign(base, {
     cols: [['Description',.7,'l'],['Amount',.3,'r']],
     rows: [[`Payment towards invoice ${d.number}${forText ? '\nFor: ' + forText : ''}`, money(p.amount)]],
@@ -1459,6 +1543,7 @@ function modelHTML(m){
 }
 const termsParas = t => String(t || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
 function currentModel(which){
+  if (which === 'bill') { const b = curBill(); if (!b) return null; if (BPV.kind === 'receipt') { const p = b.payments.find(x => x.id === BPV.pid); if (p) return billReceiptModel(b, p); BPV = {kind:'bill'}; } return billModel(b); }
   if (which === 'stmt') { const c = customers().get(CUST); return c ? statementModel(c, $('#stOnlyOpen').checked) : null; }
   if (PV.kind === 'receipt') { const p = cur.payments.find(x => x.id === PV.pid); if (p) return receiptModel(cur, p); PV = {kind:'invoice'}; }
   return invoiceModel(cur);
@@ -1612,12 +1697,13 @@ async function modelCanvas(m, scale){
 /* =================== output actions =================== */
 const safe = s => String(s || '').replace(/[^\w\- ]+/g, '').trim();
 function outName(which){
+  if (which === 'bill') { const b = curBill(); if (BPV.kind === 'receipt') { const p = b.payments.find(x => x.id === BPV.pid); return `${p.receiptNo} ${safe(b.client.name)}`; } return `${b.number} ${safe(b.client.name)}`; }
   if (which === 'stmt') { const c = customers().get(CUST); return `Statement ${safe(c && c.client.name)} ${fmtDate(today()).replace(/\//g, '-')}`; }
   if (PV.kind === 'receipt') { const p = cur.payments.find(x => x.id === PV.pid); return `${p.receiptNo} ${safe(cur.client.name)}`; }
   return `${cur.number} ${safe(cur.client.name)}`.trim();
 }
 const toBlob = cv => new Promise(r => cv.toBlob(r, 'image/png'));
-function prepOut(which){ if (which !== 'stmt') { commit(); if (cur.status === 'Draft' && PV.kind === 'invoice') { cur.status = 'Sent'; $('#f-status').value = 'Sent'; commit(); refreshAll(); } } }
+function prepOut(which){ if (which !== 'stmt' && which !== 'bill') { commit(); if (cur.status === 'Draft' && PV.kind === 'invoice') { cur.status = 'Sent'; $('#f-status').value = 'Sent'; commit(); refreshAll(); } } }
 async function outImage(which){
   prepOut(which);
   const m = currentModel(which); if (!m) return;
@@ -1721,6 +1807,7 @@ async function outPDF(which){
 
 function waPhone(p){ let d = String(p||'').replace(/\D/g, ''); if (d.length === 7) d = '1876' + d; else if (d.length === 10) d = '1' + d; return d; }
 function summaryText(which){
+  if (which === 'bill') { const b = curBill(), m = currentModel('bill'); return `${S.bizName}\n${m.title === 'RECEIPT' ? 'Receipt' : 'Bill'} ${m.meta[0][1]} — ${b.client.name}\n` + m.totals.map(t => `${t.k}: ${t.v}`).join('\n'); }
   if (which === 'stmt') {
     const c = customers().get(CUST), m = statementModel(c, $('#stOnlyOpen').checked);
     return `${S.bizName}\nStatement for ${c.client.name} — ${fmtDate(today())}\n\n` + m.rows.map(r => `• ${r[1]} (${r[0]}): total ${r[2]}, balance ${r[4]}`).join('\n') +
@@ -1758,8 +1845,8 @@ async function outWhatsApp(which){
   prepOut(which);
   const m = currentModel(which); if (!m) return;
   const name = outName(which);
-  const c = which === 'stmt' ? (customers().get(CUST) || {client:{}}).client : cur.client;
-  const what = which === 'stmt' ? 'statement' : PV.kind === 'receipt' ? 'receipt' : cur.type.toLowerCase();
+  const c = which === 'bill' ? curBill().client : which === 'stmt' ? (customers().get(CUST) || {client:{}}).client : cur.client;
+  const what = which === 'bill' ? (BPV.kind === 'receipt' ? 'receipt' : 'bill') : which === 'stmt' ? 'statement' : PV.kind === 'receipt' ? 'receipt' : cur.type.toLowerCase();
   // start building both files now, so they're ready the moment a choice is tapped (phones only allow sharing right after a tap)
   const files = {
     img: buildImage(m).then(b => new File([b], name + '.png', {type:'image/png'})),
@@ -2253,7 +2340,158 @@ function renderCustomer(){
   const paid = c.docs.filter(isOpenInv).reduce((a,d) => a + totals(d).paid, 0);
   $('#cuStats').innerHTML = `<div class="stat"><span>Billed</span><b>${money(st.billed)}</b></div><div class="stat"><span>Paid</span><b>${money(paid)}</b></div><div class="stat"><span>Owes</span><b>${money(st.owed)}</b></div>`;
   $('#cuBody').innerHTML = c.docs.map(d => { const s = effStatus(d), t = totals(d); return `<tr class="click" onclick="openDoc('${d.id}')"><td>${esc(d.number)}<span class="sub">${fmtDate(d.date)}</span></td><td class="hm">${fmtDate(d.date)}</td><td><span class="status ${statusCls(s)}">${d.type==='Quote'?'Quote · ':''}${s}</span></td><td class="num">${money(t.due)}</td><td class="num">${d.type==='Quote'?'—':money(t.bal)}</td></tr>`; }).join('');
+  renderBills(c);
   renderStatement();
+}
+/* =================== customer bills =================== */
+const curBill = () => liveBills().find(b => b.id === BILL);
+const billsFor = k => liveBills().filter(b => ckey(b.client.name) === k).sort((a,b) => (b.date||'').localeCompare(a.date||'') || (b.created||0) - (a.created||0));
+const billInvs = b => b.invIds.map(id => DOCS.find(d => d.id === id && !d.deleted && d.status !== 'Cancelled')).filter(Boolean);
+const billOwed = b => billInvs(b).reduce((a,d) => a + totals(d).bal, 0);
+const unpaidOf = c => c.docs.filter(d => isOpenInv(d) && totals(d).bal > 0.005).sort((a,b) => (a.date||'').localeCompare(b.date||'') || (a.number||'').localeCompare(b.number||''));
+function renderBills(c){
+  if (!isOwner()) return;
+  const open = unpaidOf(c), owed = open.reduce((a,d) => a + totals(d).bal, 0);
+  setHTML($('#billNew'), open.length
+    ? `<button class="btn pri" onclick="newBill()">Create bill · ${money(owed)} on ${open.length} invoice${open.length > 1 ? 's' : ''}</button>`
+    : '<p class="hint" style="margin:0">Nothing owed right now.</p>');
+  const bs = billsFor(c.key);
+  setHTML($('#billList'), bs.map(b => { const o = billOwed(b); return `<tr class="click" onclick="openBill('${b.id}')"><td>${esc(b.number)}<span class="sub">${fmtDate(b.date)} · ${b.invIds.length} invoice${b.invIds.length > 1 ? 's' : ''}</span></td><td><span class="status ${o <= 0.005 ? 's-Paid' : 's-Part'}">${o <= 0.005 ? 'Paid' : 'Owes'}</span></td><td class="num">${money(o <= 0.005 ? b.owedAtIssue : o)}<span class="sub">${o <= 0.005 ? 'billed' : 'of ' + money(b.owedAtIssue)}</span></td></tr>`; }).join('') || '<tr><td class="hint">No bills yet.</td></tr>');
+}
+async function newBill(){
+  const c = customers().get(CUST); if (!c) return;
+  const open = unpaidOf(c); if (!open.length) return toast('Nothing owed right now');
+  // an earlier bill still covering exactly these invoices? offer it instead of a new number
+  const same = billsFor(c.key).find(b => billOwed(b) > 0.005 && open.every(d => b.invIds.includes(d.id)));
+  if (same) {
+    const v = await ask(`${same.number} is still open`, `It already covers everything ${c.client.name} owes (${money(billOwed(same))}). Send that one again, or make a new bill with a new number?`,
+      [{label:'Open ' + same.number, value:'open', cls:'pri'}, {label:'New bill', value:'new'}, CANCEL]);
+    if (!v) return; if (v === 'open') return openBill(same.id);
+  }
+  fixCounters();
+  const owed = open.reduce((a,d) => a + totals(d).bal, 0), now = Date.now();
+  const b = {id:uid(), type:'Bill', number:(S.blPrefix || 'BL-') + pad(S.nextBl), date:today(), client:Object.assign({}, c.client), line:'', items:[], payments:[],
+    invIds: open.map(d => d.id), invNos: open.map(d => d.number), owedAtIssue:+owed.toFixed(2),
+    created:now, updated:now, createdBy:SY.who || '', createdById:SY.user || '', updatedBy:SY.who || ''};
+  S.nextBl = num(S.nextBl) + 1; S.updatedAt = now;
+  DOCS.push(b); saveAll(); sync();
+  toast(`Bill ${b.number} created`); openBill(b.id);
+}
+function openBill(id){ BILL = id; BPV = {kind:'bill'}; show('bill'); }
+const invDetail = d => {
+  const t = totals(d), L = d.items.filter(i => i.desc || num(i.rate)).map(i => `${i.date ? shortDate(i.date) + ' · ' : ''}${num(i.qty)} × ${i.desc || 'Item'} — ${money(lineAmt(i))}`);
+  if (t.del) L.push(`Delivery / setup — ${money(t.del)}`);
+  if (t.disc) L.push(`Discount — −${money(t.disc)}`);
+  if (t.tax) L.push(`${S.taxLabel} — ${money(t.tax)}`);
+  if (t.dep) L.push(`Refundable deposit — ${money(t.dep)}`);
+  return L.join('\n');
+};
+function billModel(b){
+  const invs = billInvs(b).sort((a,c) => (a.date||'').localeCompare(c.date||''));
+  const sum = invs.reduce((a,d) => { const t = totals(d); a.due += t.due; a.paid += t.paid; a.bal += t.bal; return a; }, {due:0, paid:0, bal:0});
+  const left = [];
+  if (S.payment && sum.bal > 0.005) left.push({label:'How to pay', text:S.payment});
+  left.push({label:'Please quote', text:`Bill ${b.number} when paying`});
+  return { title:'BILL', meta:[['No.', b.number, true], ['Date', fmtDate(b.date)], ['Invoices', String(invs.length)]],
+    parties:[{label:'Bill to', lines:[b.client.name, b.client.addr, b.client.phone, b.client.email].filter(Boolean), bold:true}],
+    cols:[['Invoice',.16,'l'],['Details',.39,'l'],['Total',.15,'r'],['Paid',.15,'r'],['Balance',.15,'r']],
+    rows: invs.map(d => { const t = totals(d); return [`${d.number}\n${fmtDate(d.date)}`, invDetail(d), money(t.due), money(t.paid), money(t.bal)]; }),
+    empty:'These invoices are no longer open.',
+    totals:[{k:'Total of invoices', v:money(sum.due)}, {k:'Paid so far', v:'−' + money(sum.paid), s:'muted'}, {k:'Amount due', v:money(sum.bal), s: sum.bal > 0.005 ? 'bal' : 'grand'}],
+    left, right:[], footer:S.footer, stamp: invs.length && sum.bal <= 0.005 ? 'PAID' : null };
+}
+function billReceiptModel(b, p){
+  const rows = p.alloc.map(a => { const d = DOCS.find(x => x.id === a.id);
+    let after = a.balAfter;
+    if (d) { const t = totals(d), at = d.payments.findIndex(x => x.id === a.pid); if (at >= 0) after = Math.max(0, t.due - d.payments.slice(0, at + 1).reduce((s,x) => s + num(x.amount), 0)); }
+    return [`${a.number}${d ? '\n' + fmtDate(d.date) : ''}`, money(a.amount), money(after)]; });
+  const leftAfter = Math.max(0, num(p.owedBefore) - num(p.amount));
+  const left = [{label:'Payment method', text:`${p.method}${p.ref ? ' · ref ' + p.ref : ''}`}];
+  if (p.by) left.push({label:'Received by', text:p.by});
+  return { title:'RECEIPT', meta:[['No.', p.receiptNo, true], ['Date', fmtDate(p.date)], ['Bill', b.number]],
+    parties:[{label:'Received from', lines:[b.client.name || '—', b.client.phone].filter(Boolean), bold:true}],
+    cols:[['Invoice',.46,'l'],['Paid now',.27,'r'],['Balance left',.27,'r']], rows, empty:'',
+    totals:[{k:'Amount received', v:money(p.amount), s:'grand'}, {k:'Owed on bill before', v:money(p.owedBefore), s:'muted'}, {k:'Still owed on bill', v:money(leftAfter), s:'bal'}],
+    left, right:[], footer:S.footer, stamp: leftAfter <= 0.005 ? 'PAID IN FULL' : null };
+}
+function renderBill(){
+  const b = curBill(); if (!b) { show(CUST ? 'customer' : 'customers'); return; }
+  CUST = ckey(b.client.name);
+  document.documentElement.style.setProperty('--accent', S.accent);
+  const owed = billOwed(b), paidHere = b.payments.reduce((a,p) => a + num(p.amount), 0);
+  $('#blBack').textContent = '← ' + (b.client.name || 'Customer');
+  $('#blTitle').textContent = `Bill ${b.number}`;
+  $('#blInfo').textContent = `${fmtDate(b.date)} · ${b.client.name} · invoices ${b.invNos.join(', ')}`;
+  setHTML($('#blStats'), `<div class="stat"><span>Billed</span><b>${money(b.owedAtIssue)}</b></div><div class="stat"><span>Paid on bill</span><b>${money(paidHere)}</b></div><div class="stat"><span>Still owed</span><b>${money(owed)}</b></div>`);
+  $('#blPayBtn').hidden = owed <= 0.005;
+  setHTML($('#blPays'), b.payments.length ? b.payments.map(p => `<tr>
+    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}<span class="hint"> · ${p.alloc.map(a => esc(a.number) + ' ' + money(a.amount)).join(', ')}</span></td>
+    <td class="amt" style="padding-top:8px">${money(p.amount)}</td>
+    <td style="white-space:nowrap"><button class="btn sm" onclick="showBillReceipt('${p.id}')">Receipt ${esc(p.receiptNo)}</button></td>
+    <td class="x"><button class="btn sm" onclick="delBillPayment('${p.id}')" aria-label="Remove payment">✕</button></td></tr>`).join('')
+    : '<tr><td class="hint" style="padding:6px 4px">No payments on this bill yet. Payments made straight on an invoice still count — the bill always shows current balances.</td></tr>');
+  if (BPV.kind === 'receipt' && !b.payments.some(p => p.id === BPV.pid)) BPV = {kind:'bill'};
+  setHTML($('#blShowing'), BPV.kind === 'receipt'
+    ? `<span>Showing <b>receipt ${esc(b.payments.find(p => p.id === BPV.pid).receiptNo)}</b></span><button class="btn sm" onclick="BPV={kind:'bill'};renderBill()">Show bill</button>`
+    : `<span>Showing <b>bill ${esc(b.number)}</b></span>`);
+  setHTML($('#billDoc'), modelHTML(currentModel('bill')));
+}
+function showBillReceipt(pid){ BPV = {kind:'receipt', pid}; renderBill(); if (window.innerWidth <= 700) $('#billDoc').scrollIntoView({block:'start'}); }
+function touchDoc(d){ d.updated = Date.now(); d.updatedBy = SY.who || ''; }
+// Split an amount over the bill's invoices: the chosen invoice first (if any), then oldest first
+function allocate(b, amount, first){
+  let left = amount; const out = [];
+  const invs = billInvs(b).filter(d => totals(d).bal > 0.005).sort((a,c) => (a.date||'').localeCompare(c.date||'') || (a.number||'').localeCompare(c.number||''));
+  if (first) { const i = invs.findIndex(d => d.id === first); if (i > 0) invs.unshift(invs.splice(i,1)[0]); }
+  for (const d of invs) { if (left <= 0.005) break; const bal = totals(d).bal, a = Math.min(bal, left); out.push({d, amount:+a.toFixed(2), balAfter:+(bal - a).toFixed(2)}); left -= a; }
+  return out;
+}
+async function billPayment(){
+  const b = curBill(); if (!b) return;
+  const owed = billOwed(b); if (owed <= 0.005) return toast('This bill is fully paid');
+  const open = billInvs(b).filter(d => totals(d).bal > 0.005).sort((a,c) => (a.date||'').localeCompare(c.date||''));
+  const AUTO = 'Oldest invoice first (automatic)';
+  const opts = [AUTO].concat(open.map(d => `${d.number} first · owes ${money(totals(d).bal)}`));
+  const v = await askForm(`Payment on bill ${b.number}`, `${b.client.name} owes ${money(owed)} on ${open.length} invoice${open.length > 1 ? 's' : ''}.`,
+    [{name:'amount', label:'Amount received (J$)', type:'number', inputmode:'decimal', value:owed.toFixed(2)},
+     {name:'date', label:'Date received', type:'date', value:today()},
+     {name:'method', label:'How did they pay?', options:['Cash','Lynk','Bank transfer','Card','Cheque','Other'], value:'Cash'},
+     {name:'ref', label:'Reference (optional)'},
+     {name:'apply', label:'Apply it to', options:opts, value:AUTO}],
+    'Record payment',
+    x => { const a = num(x.amount); if (a <= 0) return 'Enter the amount received.'; if (a > owed + 0.005) return `That's more than the ${money(owed)} owed on this bill. Record any extra on an invoice instead.`; return ''; });
+  if (!v) return;
+  const first = v.apply === AUTO ? null : open[opts.indexOf(v.apply) - 1].id;
+  const parts = allocate(b, num(v.amount), first);
+  const p = {id:uid(), date:v.date || today(), amount:+num(v.amount).toFixed(2), method:v.method, ref:v.ref.trim(), receiptNo:'', by:SY.who || '', owedBefore:+owed.toFixed(2), alloc:[]};
+  ensureReceiptNo(p);
+  parts.forEach(x => {
+    const ip = {id:uid(), date:p.date, amount:x.amount, method:p.method, ref:p.ref, receiptNo:p.receiptNo, by:p.by, bill:b.number};
+    x.d.payments.push(ip); if (x.d.status === 'Draft') x.d.status = 'Sent'; touchDoc(x.d);
+    p.alloc.push({id:x.d.id, pid:ip.id, number:x.d.number, amount:x.amount, balAfter:x.balAfter});
+  });
+  b.payments.push(p); touchDoc(b);
+  saveAll(); sync();
+  BPV = {kind:'receipt', pid:p.id}; renderBill();
+  toast(`Payment recorded · receipt ${p.receiptNo} ready to send`);
+  if (window.innerWidth <= 700) $('#billDoc').scrollIntoView({block:'start'});
+}
+async function delBillPayment(pid){
+  const b = curBill(), p = b && b.payments.find(x => x.id === pid); if (!p) return;
+  const ok = await ask('Remove this payment?', `${money(p.amount)} received ${fmtDate(p.date)} (${p.method}). It will also come off ${p.alloc.map(a => a.number).join(', ')}, and receipt ${p.receiptNo} will no longer be valid.`,
+    [{label:'Remove payment', value:true, cls:'del'}, CANCEL]);
+  if (!ok) return;
+  p.alloc.forEach(a => { const d = DOCS.find(x => x.id === a.id); if (!d) return; const i = d.payments.findIndex(x => x.id === a.pid); if (i >= 0) { d.payments.splice(i,1); touchDoc(d); } });
+  b.payments.splice(b.payments.indexOf(p), 1); touchDoc(b);
+  if (BPV.pid === pid) BPV = {kind:'bill'};
+  saveAll(); sync(); renderBill(); toast('Payment removed');
+}
+async function deleteBill(){
+  const b = curBill(); if (!b) return;
+  const ok = await ask(`Delete bill ${b.number}?`, b.payments.length ? 'Payments already recorded stay on the invoices — only the bill itself is removed.' : 'The invoices are not affected.',
+    [{label:'Delete bill', value:true, cls:'del'}, CANCEL]);
+  if (!ok) return;
+  b.deleted = true; touchDoc(b); saveAll(); sync(); toast('Bill deleted'); show('customer');
 }
 function renderStatement(){ const m = currentModel('stmt'); if (m) setHTML($('#stmtDoc'), modelHTML(m)); }
 
@@ -2261,7 +2499,7 @@ function renderStatement(){ const m = currentModel('stmt'); if (m) setHTML($('#s
 function renderReports(){
   const sel = $('#rmonth'), v = sel.value;
   const months = new Set([today().slice(0,7)]);
-  live().forEach(d => { if (d.date) months.add(d.date.slice(0,7)); (d.payments||[]).forEach(p => p.date && months.add(p.date.slice(0,7))); });
+  live().forEach(d => { if (d.date) months.add(d.date.slice(0,7)); (d.items||[]).forEach(i => i.date && months.add(i.date.slice(0,7))); (d.payments||[]).forEach(p => p.date && months.add(p.date.slice(0,7))); });
   liveExp().forEach(e => e.date && months.add(e.date.slice(0,7)));
   const ms = [...months].sort().reverse();
   const yrs = [...new Set(ms.map(m => m.slice(0,4)))];
@@ -2280,9 +2518,11 @@ function renderReports(){
     const paidP = d.payments.reduce((a,p) => a + (inP(p.date) ? num(p.amount) : 0), 0);
     ls.forEach(l => {
       const r = row(l), f = t.due > 0 ? slice(l) / t.due : (sh[l] || 0);
-      if (inP(d.date)) { r.inv += t.total * (sh[l] || 0); r.owed += t.bal * f; }
       r.coll += paidP * f;
+      if (l === d.line && t.dep && inP(d.date) && t.due > 0) r.owed += t.bal * t.dep / t.due;   // deposit part of what's owed
     });
+    // invoiced and still owed: each line counted in the month of its own date (lines on different days)
+    dateParts(d).forEach(x => { if (inP(x.dt)) { const r = row(x.l); r.inv += t.total * x.f; r.owed += t.due > 0 ? t.bal * t.total * x.f / t.due : 0; } });
     if (t.kept && inP(d.depRet.date || d.date)) row(d.line).kept += t.kept;
   });
   liveExp().forEach(e => { if (!inP(e.date)) return; const l = e.line || 'General'; (rows[l] || (rows[l] = blank())).spent += num(e.amount); });
@@ -2291,7 +2531,7 @@ function renderReports(){
   const nc = v => `<td class="num"${v < 0 ? ' style="color:var(--bad)"' : ''}>${money(v)}</td>`;
   $('#rBody').innerHTML = Object.entries(rows).map(([l,r]) => `<tr><td>${esc(l)}</td><td class="num">${money(r.inv)}</td><td class="num">${money(r.coll)}</td><td class="num hm">${money(r.kept)}</td><td class="num">${money(r.owed)}</td><td class="num">${money(r.spent)}</td>${nc(net(r))}</tr>`).join('') +
     `<tr style="font-weight:700"><td>Total</td><td class="num">${money(T.inv)}</td><td class="num">${money(T.coll)}</td><td class="num hm">${money(T.kept)}</td><td class="num">${money(T.owed)}</td><td class="num">${money(T.spent)}</td>${nc(net(T))}</tr>`;
-  const nInv = live().filter(d => isOpenInv(d) && inP(d.date)).length;
+  const nInv = live().filter(d => isOpenInv(d) && (inP(d.date) || d.items.some(i => i.date && inP(i.date)))).length;
   const held = live().filter(isOpenInv).reduce((a,d) => a + totals(d).depHeld, 0);
   $('#rStats').innerHTML = `<div class="stat"><span>Invoiced</span><b>${money(T.inv)}</b></div><div class="stat"><span>Collected</span><b>${money(T.coll)}</b></div>
     <div class="stat"><span>Spent</span><b>${money(T.spent)}</b></div><div class="stat"><span>Net (collected − spent)</span><b${net(T) < 0 ? ' style="color:var(--bad)"' : ''}>${money(net(T))}</b></div>
@@ -2455,7 +2695,8 @@ function renderAccount(){
 }
 function syncPillClick(){ if (connected() && syncState !== 'err') sync(true); else show(needsLogin() ? 'login' : 'settings'); }
 function queueSync(){ if (!connected()) return; clearTimeout(syncT); syncT = setTimeout(sync, 1500); }
-function sumOf(d){ const t = totals(d); return {status: d.type === 'Quote' ? 'Quote · ' + d.status : effStatus(d), total:+t.due.toFixed(2), paid:+t.paid.toFixed(2), bal: d.type === 'Quote' ? 0 : +t.bal.toFixed(2)}; }
+function sumOf(d){ if (d.type === 'Bill') return {status:'Bill', total:+num(d.owedAtIssue).toFixed(2), paid:0, bal:0};
+  const t = totals(d); return {status: d.type === 'Quote' ? 'Quote · ' + d.status : effStatus(d), total:+t.due.toFixed(2), paid:+t.paid.toFixed(2), bal: d.type === 'Quote' ? 0 : +t.bal.toFixed(2)}; }
 
 async function sync(manual){
   if (!connected()) return setSync('off');
@@ -2566,11 +2807,12 @@ function stripMeta(d){ const c = Object.assign({}, d); delete c.updated; delete 
 function fixCounters(){
   const mx = (pre, list) => list.reduce((m, n) => { if (n && n.startsWith(pre)) { const v = parseInt(n.slice(pre.length), 10); if (isFinite(v)) return Math.max(m, v); } return m; }, 0);
   // include numbers used by everyone (staff only hold their own invoices, the sheet tells us the rest)
-  const nums = live().map(d => d.number).concat(SY.nums || []);
+  const nums = DOCS.filter(d => !d.deleted).map(d => d.number).concat(SY.nums || []);
   const rcs = live().flatMap(d => (d.payments || []).map(p => p.receiptNo)).concat(SY.rcs || []);
   S.nextInv = Math.max(num(S.nextInv), mx(S.invPrefix, nums) + 1);
   S.nextQ = Math.max(num(S.nextQ), mx(S.qPrefix, nums) + 1);
   S.nextRc = Math.max(num(S.nextRc), mx(S.rcPrefix, rcs) + 1);
+  S.nextBl = Math.max(num(S.nextBl) || 1, mx(S.blPrefix || 'BL-', nums) + 1);
   if (cur && cur._new) { const isQ = cur.type === 'Quote'; const want = (isQ ? S.qPrefix : S.invPrefix) + pad(isQ ? S.nextQ : S.nextInv);
     if (nums.some(n => n === cur.number) && live().every(d => d !== cur)) { cur.number = want; const f = $('#f-number'); if (f) f.value = want; } }
 }
