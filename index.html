@@ -400,6 +400,7 @@
             <label>Date<input type="date" id="p-date"></label>
             <label>Method<select id="p-method"><option>Cash</option><option>Bank transfer</option><option>Lynk</option><option>Card</option><option>Cheque</option><option>Other</option></select></label>
             <label>Reference (optional)<input id="p-ref" placeholder="e.g. transfer ref"></label>
+            <label class="owner-only">Received by<select id="p-by" onchange="pickReceiver(this)"></select></label>
           </div>
           <div class="row" style="margin-top:10px">
             <button class="btn" onclick="addPayment()">Record payment</button>
@@ -1174,7 +1175,7 @@ function fillEditor(){
   $('#edTitle').textContent = (isQ ? 'Quote ' : 'Invoice ') + cur.number;
   $('#dueLbl span').textContent = isQ ? 'Valid until' : 'Due date';
   $('#convertBtn').style.display = isQ ? '' : 'none';
-  $('#p-date').value = today(); $('#p-amt').value = ''; $('#p-ref').value = '';
+  $('#p-date').value = today(); $('#p-amt').value = ''; $('#p-ref').value = ''; fillReceivers($('#p-by'), SY.who || '');
   const h = ensureHO(cur);
   $('#ho-out-how').value = h.out.how; $('#ho-out-date').value = h.out.date || ''; $('#ho-out-time').value = h.out.time || '';
   $('#ho-back-how').value = h.back.how; $('#ho-back-date').value = h.back.date || ''; $('#ho-back-time').value = h.back.time || '';
@@ -1293,7 +1294,7 @@ function renderPayments(){
   $('#payTotals').textContent = `Paid ${money(t.paid)} · Balance ${money(t.bal)}`;
   $('#paidNowBtn').hidden = t.bal <= 0.005 || cur.status === 'Cancelled';
   setHTML($('#payBody'), cur.payments.length ? cur.payments.map((p,i) => `<tr>
-    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}${p.bill ? `<span class="hint"> · via bill ${esc(p.bill)}</span>` : ''}${p.by ? `<span class="hint"> · by ${esc(p.by)}</span>` : ''}</td>
+    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}${p.bill ? `<span class="hint"> · via bill ${esc(p.bill)}</span>` : ''}${isOwner() ? ` <button class="btn link sm" style="padding:0 2px; min-height:0" onclick="changeReceiver('${p.id}')" title="Change who received it">· by ${esc(p.by || '—')} ✎</button>` : p.by ? `<span class="hint"> · by ${esc(p.by)}</span>` : ''}</td>
     <td class="amt" style="padding-top:8px">${money(p.amount)}</td>
     <td style="white-space:nowrap"><button class="btn sm" onclick="showReceipt('${p.id}')">Receipt${p.receiptNo ? ' ' + esc(p.receiptNo) : ''}</button></td>
     <td class="x"><button class="btn sm" onclick="delPayment(${i})" aria-label="Remove payment">✕</button></td></tr>`).join('')
@@ -1302,7 +1303,7 @@ function renderPayments(){
 function addPayment(){
   const amt = num($('#p-amt').value);
   if (amt <= 0) { toast('Enter the amount received'); $('#p-amt').focus(); return; }
-  const p = {id:uid(), date:$('#p-date').value || today(), amount:amt, method:$('#p-method').value, ref:$('#p-ref').value.trim(), receiptNo:'', by:SY.who || ''};
+  const p = {id:uid(), date:$('#p-date').value || today(), amount:amt, method:$('#p-method').value, ref:$('#p-ref').value.trim(), receiptNo:'', by: isOwner() ? ($('#p-by').value || SY.who || '') : (SY.who || '')};
   ensureReceiptNo(p);
   cur.payments.push(p);
   if (cur.status === 'Draft') { cur.status = 'Sent'; $('#f-status').value = 'Sent'; }
@@ -1319,9 +1320,10 @@ async function paidNow(){
   if (!cur.items.some(i => i.desc || num(i.rate))) return toast('Add what they’re paying for first');
   const v = await askForm(`Paid in full: ${money(bal)}`, cur.client.name ? `From ${cur.client.name}` : '',
     [{name:'method', label:'How did they pay?', options:['Cash','Lynk','Bank transfer','Card','Cheque','Other'], value:$('#p-method').value || 'Cash'},
-     {name:'ref', label:'Reference (optional)'}], 'Record & show receipt');
+     {name:'ref', label:'Reference (optional)'}].concat(byField()), 'Record & show receipt');
   if (!v) return;
   $('#p-amt').value = bal.toFixed(2); $('#p-date').value = today(); $('#p-method').value = v.method; $('#p-ref').value = v.ref;
+  if (v.by) { if (v.by === OTHER_RCV) v.by = await askName(); if (v.by == null) return; fillReceivers($('#p-by'), v.by); }
   addPayment();
 }
 async function delPayment(i){
@@ -1331,6 +1333,53 @@ async function delPayment(i){
   if (!ok) return;
   const at = cur.payments.indexOf(p); if (at < 0) return;
   cur.payments.splice(at,1); if (PV.pid === p.id) PV = {kind:'invoice'}; changed();
+}
+/* ---- who received a payment (owners can set or correct it) ---- */
+const OTHER_RCV = 'Someone else…';
+function receiverNames(){
+  const n = new Set();
+  if (SY.who) n.add(SY.who);
+  try { (JSON.parse(localStorage.getItem('pinkys_team_names') || '[]')).forEach(x => x && n.add(x)); } catch(e){}
+  TEAM.filter(u => u.active !== false && String(u.active).toLowerCase() !== 'no').forEach(u => u.name && n.add(u.name));
+  DOCS.forEach(d => (d.payments || []).forEach(p => p.by && n.add(p.by)));
+  return [...n];
+}
+function cacheTeam(){ try { localStorage.setItem('pinkys_team_names', JSON.stringify(TEAM.map(u => u.name).filter(Boolean))); } catch(e){} }
+async function loadTeamQuiet(){ if (!isOwner() || TEAM.length || !connected() || !navigator.onLine) return; try { const r = await api('users.list'); if (r.ok) { TEAM = r.users; cacheTeam(); } } catch(e){} }
+function fillReceivers(sel, pick){
+  if (!sel) return;
+  const names = receiverNames(); if (pick && !names.includes(pick)) names.push(pick);
+  const v = pick || sel.value || SY.who || names[0] || '';
+  sel.innerHTML = names.concat([OTHER_RCV]).map(n => `<option${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  sel.dataset.prev = v;
+}
+const byField = () => isOwner() ? [{name:'by', label:'Received by', options:receiverNames().concat([OTHER_RCV]), value:SY.who || ''}] : [];
+async function askName(){ const v = await askForm('Who received it?', '', [{name:'n', label:'Name'}], 'OK', x => x.n.trim() ? '' : 'Enter a name.'); return v ? v.n.trim() : null; }
+async function pickReceiver(sel){
+  if (sel.value !== OTHER_RCV) { sel.dataset.prev = sel.value; return; }
+  const n = await askName(); fillReceivers(sel, n || sel.dataset.prev);
+}
+// Change "received by" on a recorded payment. A bill payment is one payment spread over several invoices: change them all.
+async function changeReceiver(pid, onBill){
+  if (!isOwner()) return;
+  let rc = '', bp = null, b = null, ip = null;
+  if (onBill) { b = curBill(); bp = b && b.payments.find(x => x.id === pid); if (!bp) return; rc = bp.receiptNo; }
+  else { ip = cur && cur.payments.find(x => x.id === pid); if (!ip) return; }
+  const now = (bp || ip).by || '';
+  const v = await askForm('Who received this payment?', `${money((bp || ip).amount)} on ${fmtDate((bp || ip).date)}. This changes the “Received by” on the receipt.`,
+    [{name:'by', label:'Received by', options:receiverNames().concat([OTHER_RCV]), value:now || SY.who}], 'Save');
+  if (!v) return;
+  let who = v.by; if (who === OTHER_RCV) { who = await askName(); if (who == null) return; }
+  if (who === now) return;
+  if (ip) {
+    if (ip.bill && ip.receiptNo) { rc = ip.receiptNo; b = liveBills().find(x => x.number === ip.bill); bp = b && b.payments.find(x => x.receiptNo === rc); }
+    else { ip.by = who; changed(); renderPayments(); return toast('Received by: ' + who); }
+  }
+  if (bp) { bp.by = who; touchDoc(b); bp.alloc.forEach(a => { const d = DOCS.find(x => x.id === a.id); const q = d && d.payments.find(x => x.id === a.pid); if (q) { q.by = who; touchDoc(d); } }); }
+  else if (ip) { ip.by = who; touchDoc(cur); }
+  saveAll(); sync();
+  if (curView === 'bill') renderBill(); else { renderPayments(); renderPreview(); }
+  toast('Received by: ' + who + (bp ? ` (receipt ${rc})` : ''));
 }
 function ensureReceiptNo(p){
   if (p.receiptNo) return;
@@ -2400,18 +2449,38 @@ function billModel(b){
     totals:[{k:'Total of invoices', v:money(sum.due)}, {k:'Paid so far', v:'−' + money(sum.paid), s:'muted'}, {k:'Amount due', v:money(sum.bal), s: sum.bal > 0.005 ? 'bal' : 'grand'}],
     left, right:[], footer:S.footer, stamp: invs.length && sum.bal <= 0.005 ? 'PAID' : null };
 }
+// Receipt for a payment on a bill: every invoice on the bill, what it owed before, what this payment put on it,
+// and what is still owed — so the customer sees where the money went and what's left.
 function billReceiptModel(b, p){
-  const rows = p.alloc.map(a => { const d = DOCS.find(x => x.id === a.id);
-    let after = a.balAfter;
-    if (d) { const t = totals(d), at = d.payments.findIndex(x => x.id === a.pid); if (at >= 0) after = Math.max(0, t.due - d.payments.slice(0, at + 1).reduce((s,x) => s + num(x.amount), 0)); }
-    return [`${a.number}${d ? '\n' + fmtDate(d.date) : ''}`, money(a.amount), money(after)]; });
+  const got = {}; p.alloc.forEach(a => got[a.id] = (got[a.id] || 0) + num(a.amount));
+  let list = p.owing;   // snapshot taken when the payment was recorded
+  if (!list) {          // older payments: rebuild from the invoices as best we can
+    list = billInvs(b).map(d => {
+      const t = totals(d), a = p.alloc.find(x => x.id === d.id);
+      let upto;
+      if (a) { const at = d.payments.findIndex(x => x.id === a.pid); upto = d.payments.slice(0, at + 1); }
+      else upto = d.payments.filter(x => (x.date || '') <= p.date);
+      const after = Math.max(0, t.due - upto.reduce((s,x) => s + num(x.amount), 0));
+      return {id:d.id, number:d.number, date:d.date, before:+(after + (got[d.id] || 0)).toFixed(2)};
+    }).filter(x => x.before > 0.005 || got[x.id]);
+  }
+  list = list.slice().sort((x,y) => (x.date||'').localeCompare(y.date||'') || (x.number||'').localeCompare(y.number||''));
+  const rows = list.map(x => {
+    const d = DOCS.find(z => z.id === x.id && !z.deleted), paid = got[x.id] || 0, after = Math.max(0, num(x.before) - paid);
+    return [`${x.number}\n${fmtDate(x.date)}`, d ? invDetail(d) : '', money(x.before), paid ? money(paid) : '—', after <= 0.005 ? 'Paid' : money(after)];
+  });
   const leftAfter = Math.max(0, num(p.owedBefore) - num(p.amount));
   const left = [{label:'Payment method', text:`${p.method}${p.ref ? ' · ref ' + p.ref : ''}`}];
+  if (leftAfter > 0.005) {
+    const still = list.filter(x => num(x.before) - (got[x.id] || 0) > 0.005).map(x => `${x.number}: ${money(num(x.before) - (got[x.id] || 0))}`);
+    left.unshift({label:'Still owed', text: still.join('\n')});
+    if (S.payment) left.push({label:'How to pay', text:S.payment});
+  }
   if (p.by) left.push({label:'Received by', text:p.by});
   return { title:'RECEIPT', meta:[['No.', p.receiptNo, true], ['Date', fmtDate(p.date)], ['Bill', b.number]],
     parties:[{label:'Received from', lines:[b.client.name || '—', b.client.phone].filter(Boolean), bold:true}],
-    cols:[['Invoice',.46,'l'],['Paid now',.27,'r'],['Balance left',.27,'r']], rows, empty:'',
-    totals:[{k:'Amount received', v:money(p.amount), s:'grand'}, {k:'Owed on bill before', v:money(p.owedBefore), s:'muted'}, {k:'Still owed on bill', v:money(leftAfter), s:'bal'}],
+    cols:[['Invoice',.15,'l'],['Details',.34,'l'],['Owed before',.17,'r'],['Paid now',.17,'r'],['Balance',.17,'r']], rows, empty:'',
+    totals:[{k:'Owed on bill before', v:money(p.owedBefore), s:'muted'}, {k:'Amount received', v:money(p.amount), s:'grand'}, {k:'Still owed on bill', v:money(leftAfter), s:'bal'}],
     left, right:[], footer:S.footer, stamp: leftAfter <= 0.005 ? 'PAID IN FULL' : null };
 }
 function renderBill(){
@@ -2425,7 +2494,7 @@ function renderBill(){
   setHTML($('#blStats'), `<div class="stat"><span>Billed</span><b>${money(b.owedAtIssue)}</b></div><div class="stat"><span>Paid on bill</span><b>${money(paidHere)}</b></div><div class="stat"><span>Still owed</span><b>${money(owed)}</b></div>`);
   $('#blPayBtn').hidden = owed <= 0.005;
   setHTML($('#blPays'), b.payments.length ? b.payments.map(p => `<tr>
-    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}<span class="hint"> · ${p.alloc.map(a => esc(a.number) + ' ' + money(a.amount)).join(', ')}</span></td>
+    <td class="d">${fmtDate(p.date)} · ${esc(p.method)}${p.ref ? ' · ' + esc(p.ref) : ''}<span class="hint"> · ${p.alloc.map(a => esc(a.number) + ' ' + money(a.amount)).join(', ')}</span> <button class="btn link sm" style="padding:0 2px; min-height:0" onclick="changeReceiver('${p.id}', true)" title="Change who received it">· by ${esc(p.by || '—')} ✎</button></td>
     <td class="amt" style="padding-top:8px">${money(p.amount)}</td>
     <td style="white-space:nowrap"><button class="btn sm" onclick="showBillReceipt('${p.id}')">Receipt ${esc(p.receiptNo)}</button></td>
     <td class="x"><button class="btn sm" onclick="delBillPayment('${p.id}')" aria-label="Remove payment">✕</button></td></tr>`).join('')
@@ -2457,13 +2526,15 @@ async function billPayment(){
      {name:'date', label:'Date received', type:'date', value:today()},
      {name:'method', label:'How did they pay?', options:['Cash','Lynk','Bank transfer','Card','Cheque','Other'], value:'Cash'},
      {name:'ref', label:'Reference (optional)'},
-     {name:'apply', label:'Apply it to', options:opts, value:AUTO}],
+     {name:'apply', label:'Apply it to', options:opts, value:AUTO}].concat(byField()),
     'Record payment',
     x => { const a = num(x.amount); if (a <= 0) return 'Enter the amount received.'; if (a > owed + 0.005) return `That's more than the ${money(owed)} owed on this bill. Record any extra on an invoice instead.`; return ''; });
   if (!v) return;
+  if (v.by === OTHER_RCV) { v.by = await askName(); if (v.by == null) return; }
   const first = v.apply === AUTO ? null : open[opts.indexOf(v.apply) - 1].id;
   const parts = allocate(b, num(v.amount), first);
-  const p = {id:uid(), date:v.date || today(), amount:+num(v.amount).toFixed(2), method:v.method, ref:v.ref.trim(), receiptNo:'', by:SY.who || '', owedBefore:+owed.toFixed(2), alloc:[]};
+  const p = {id:uid(), date:v.date || today(), amount:+num(v.amount).toFixed(2), method:v.method, ref:v.ref.trim(), receiptNo:'', by: isOwner() && v.by ? v.by : (SY.who || ''), owedBefore:+owed.toFixed(2), alloc:[],
+    owing: open.map(d => ({id:d.id, number:d.number, date:d.date, before:+totals(d).bal.toFixed(2)}))};
   ensureReceiptNo(p);
   parts.forEach(x => {
     const ip = {id:uid(), date:p.date, amount:x.amount, method:p.method, ref:p.ref, receiptNo:p.receiptNo, by:p.by, bill:b.number};
@@ -2727,7 +2798,7 @@ async function sync(manual){
     SY.nums = res.numbers || SY.nums; SY.rcs = res.receipts || SY.rcs;
     mergeRemote(res, pushed);
     SY.since = res.srvNow; SY.lastPush = started; SY.lastOk = Date.now(); saveSync();
-    setSync('ok');
+    setSync('ok'); loadTeamQuiet();
     if (manual) toast('Synced');
   } catch(e) {
     setSync(navigator.onLine ? 'err' : 'offline', e.message);
@@ -2874,7 +2945,8 @@ function loggedIn(url, r){
   toast(`Welcome, ${u.name}`);
 }
 function wipeLocal(){
-  DOCS = []; cur = null; CUST = ''; EXP = []; curExp = null;
+  DOCS = []; cur = null; CUST = ''; EXP = []; curExp = null; TEAM = [];
+  try { localStorage.removeItem('pinkys_team_names'); } catch(e) {}
   try { idbClear(); } catch(e) {}
   Object.assign(SY, {since:0, lastPush:0, bases:{}, nums:[], rcs:[]});
   persist(); saveSync();
@@ -2913,7 +2985,7 @@ async function changeMyPassword(){
 /* ---- team (owners) ---- */
 let TEAM = [];
 async function loadTeam(){
-  try { const r = await api('users.list'); if (r.auth) return authLost(r.error); if (!r.ok) throw new Error(r.error); TEAM = r.users; renderTeam(); $('#teamMsg').textContent = ''; }
+  try { const r = await api('users.list'); if (r.auth) return authLost(r.error); if (!r.ok) throw new Error(r.error); TEAM = r.users; cacheTeam(); renderTeam(); $('#teamMsg').textContent = ''; }
   catch(e) { $('#teamMsg').textContent = 'Can’t load the team right now: ' + e.message; }
 }
 function renderTeam(){
@@ -2938,7 +3010,7 @@ async function editUser(i){
       if ((!u || v.password) && v.password.length < 8) return 'Password must be at least 8 characters.';
       try {
         const r = await api('users.save', {user:{username:u ? u.username : v.username.trim(), name:v.name.trim(), role:v.role, active:v.active === 'Yes', password:v.password || undefined}});
-        if (!r.ok) return r.error; TEAM = r.users; renderTeam();
+        if (!r.ok) return r.error; TEAM = r.users; cacheTeam(); renderTeam();
       } catch(e) { return e.message; }
     });
   if (v) toast(u ? 'Saved' : `${v.name} added`);
