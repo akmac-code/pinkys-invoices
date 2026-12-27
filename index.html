@@ -159,6 +159,9 @@
   .docwrap { background:#d9d9de; border-radius:14px; padding:16px; overflow:auto; }
   .doc { background:#fff; width:100%; max-width:800px; margin:0 auto; padding:40px 44px; font-size:13px; color:#1a1a1a; box-shadow:0 2px 10px rgba(0,0,0,.08); position:relative; }
   .doc .dh { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; border-bottom:4px solid var(--accent); padding-bottom:18px; }
+  .tabs { display:flex; gap:4px; margin:0 0 12px; border-bottom:2px solid #eee; }
+  .tabs button { background:none; border:0; border-bottom:3px solid transparent; margin-bottom:-2px; padding:8px 14px; font:inherit; font-weight:600; color:#777; cursor:pointer; min-height:40px; }
+  .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
   .doc .biz { display:flex; gap:14px; align-items:flex-start; }
   .doc .biz img { max-width:90px; max-height:90px; object-fit:contain; }
   .doc .biz.namelogo img { max-width:120px; max-height:145px; }
@@ -242,7 +245,7 @@
     .items.cat tr { grid-template-columns:1fr 1fr 1fr; }
     .items.cat td.x { justify-self:end; }
     .items.pay td.amt { grid-column:auto; }
-    .list .hm { display:none; }
+    .list .hm, .stats .hm { display:none; }
     .tscroll .list td, .tscroll .list th { white-space:nowrap; }
     .sm-only { display:inline; }
     .list th, .list td { padding:9px 4px; font-size:14px; }
@@ -303,6 +306,10 @@
 <main>
   <!-- ===== INVOICE LIST ===== -->
   <section class="view on" id="v-list">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="on" onclick="show('list')">Invoices &amp; quotes</button>
+      <button role="tab" class="" onclick="show('receipts')">Receipts</button>
+    </div>
     <div class="row" style="margin-bottom:14px">
       <button class="btn pri hide-m" onclick="newDoc('Invoice')">+ New invoice</button>
       <button class="btn" onclick="newDoc('Quote')">+ New quote</button>
@@ -319,6 +326,25 @@
       <p id="empty" class="hint" style="padding:14px 8px; display:none">Nothing here yet. Tap “+ New invoice” to start.</p>
     </div>
     <button class="fab" onclick="newDoc('Invoice')" aria-label="New invoice">+</button>
+  </section>
+
+  <!-- ===== RECEIPTS ===== -->
+  <section class="view" id="v-receipts">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="" onclick="show('list')">Invoices &amp; quotes</button>
+      <button role="tab" class="on" onclick="show('receipts')">Receipts</button>
+    </div>
+    <div class="row" style="margin-bottom:14px">
+      <input id="rcQ" placeholder="Search receipt no., customer or invoice…" style="flex:1 1 200px; max-width:360px" oninput="renderReceipts()">
+      <select id="rcMonth" style="width:auto" onchange="renderReceipts()"></select>
+      <select id="rcMethod" style="width:auto" onchange="renderReceipts()"></select>
+    </div>
+    <div class="stats owner-only" id="rcStats"></div>
+    <div class="card" style="padding:4px 8px">
+      <table class="list"><thead><tr><th class="hm">Receipt</th><th>Customer</th><th class="hm">For</th><th class="hm">Method</th><th class="num">Amount</th></tr></thead>
+      <tbody id="rcBody"></tbody></table>
+      <p id="rcEmpty" class="hint" style="padding:14px 8px; display:none">No receipts in this period. Receipts are made when you record a payment on an invoice or a bill.</p>
+    </div>
   </section>
 
   <!-- ===== EDITOR ===== -->
@@ -1050,12 +1076,13 @@ function show(v){
   document.body.classList.toggle('editing', v === 'edit');
   document.body.classList.toggle('login', v === 'login');
   if (v === 'login') prepLogin();
-  const navV = v === 'customer' || v === 'bill' ? 'customers' : v === 'items' ? 'stock' : v === 'expense' ? 'expenses' : v;
+  const navV = v === 'receipts' ? 'list' : v === 'customer' || v === 'bill' ? 'customers' : v === 'items' ? 'stock' : v === 'expense' ? 'expenses' : v;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === navV));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   if (v === 'list') renderList();
   if (v === 'customers') renderCustomers();
   if (v === 'customer') renderCustomer();
+  if (v === 'receipts') renderReceipts();
   if (v === 'bill') renderBill();
   if (v === 'reports') renderReports();
   if (v === 'jobs') renderJobs();
@@ -1108,8 +1135,8 @@ window.addEventListener('popstate', e => {
   if (v === curView) { try { history.back(); } catch(e){} return; }   // stale page (e.g. a closed invoice) — keep going back
   NAV_POP = true; show(v); NAV_POP = false;
 });
-function closeEditor(){ if (cur && cur._new && !isBlank(cur)) commit(); cur = null; show(CUST && backToCust ? 'customer' : 'list'); }
-let backToCust = false;
+function closeEditor(){ if (cur && cur._new && !isBlank(cur)) commit(); cur = null; const r = backToRc; backToRc = false; show(r ? 'receipts' : CUST && backToCust ? 'customer' : 'list'); }
+let backToCust = false, backToRc = false;
 const isBlank = d => !d.client.name && !d.items.some(i => i.desc || num(i.rate));
 function setSeg(prev){ $('#v-edit').classList.toggle('prev', prev); $('#segEdit').classList.toggle('on', !prev); $('#segPrev').classList.toggle('on', prev); window.scrollTo(0,0); }
 
@@ -1150,6 +1177,53 @@ function renderList(){
   $('#stats').innerHTML = `<div class="stat"><span>Owed to you</span><b>${money(owed)}</b></div><div class="stat"><span>Invoiced this month</span><b>${money(month)}</b></div><div class="stat"><span>Collected this month</span><b>${money(coll)}</b></div><div class="stat"><span>Deposits you're holding</span><b>${money(held)}</b></div><div class="stat"><span>Overdue invoices</span><b>${overdue}</b></div>`;
 }
 
+/* =================== receipts list =================== */
+// Every receipt: one per payment on an invoice, and one per payment on a bill (that payment is spread over several invoices)
+function allReceipts(){
+  const out = [], billSeen = new Set();
+  live().forEach(d => (d.payments || []).forEach(p => {
+    if (p.bill && p.receiptNo) {
+      const k = p.bill + '|' + p.receiptNo; if (billSeen.has(k)) return; billSeen.add(k);
+      const b = liveBills().find(x => x.number === p.bill), bp = b && b.payments.find(x => x.receiptNo === p.receiptNo);
+      if (b && bp) { out.push({kind:'bill', no:bp.receiptNo, date:bp.date, name:b.client.name, phone:b.client.phone || '', amount:num(bp.amount), method:bp.method, by:bp.by || '', for:`Bill ${b.number}`, forSub:bp.alloc.map(a => a.number).join(', '), billId:b.id, pid:bp.id}); return; }
+    }
+    out.push({kind:'inv', no:p.receiptNo || '', date:p.date, name:d.client.name, phone:d.client.phone || '', amount:num(p.amount), method:p.method, by:p.by || '', for:d.number, forSub:p.bill ? 'via bill ' + p.bill : '', docId:d.id, pid:p.id});
+  }));
+  return out.sort((a,b) => (b.date || '').localeCompare(a.date || '') || (b.no || '').localeCompare(a.no || '', undefined, {numeric:true}));
+}
+function renderReceipts(){
+  const all = allReceipts();
+  const months = new Set([today().slice(0,7)]); all.forEach(r => r.date && months.add(r.date.slice(0,7)));
+  const ms = [...months].sort().reverse(), yrs = [...new Set(ms.map(m => m.slice(0,4)))];
+  const sel = $('#rcMonth'), keep = sel.value;
+  sel.innerHTML = ms.map(m => `<option value="${m}">${new Date(m + '-15').toLocaleDateString('en-GB', {month:'long', year:'numeric'})}</option>`).join('') + yrs.map(y => `<option value="${y}">Year ${y}</option>`).join('') + '<option value="all">All time</option>';
+  sel.value = keep && [...sel.options].some(o => o.value === keep) ? keep : ms[0];
+  const msel = $('#rcMethod'), keepM = msel.value, meths = [...new Set(all.map(r => r.method).filter(Boolean))].sort();
+  msel.innerHTML = '<option value="">All methods</option>' + meths.map(m => `<option>${esc(m)}</option>`).join(''); msel.value = meths.includes(keepM) ? keepM : '';
+  const per = sel.value, q = $('#rcQ').value.trim().toLowerCase(), fm = msel.value;
+  const rows = all.filter(r => (per === 'all' || (r.date || '').startsWith(per)) && (!fm || r.method === fm) &&
+    (!q || [r.no, r.name, r.phone, r.for, r.forSub].join(' ').toLowerCase().includes(q)));
+  setHTML($('#rcBody'), rows.map((r, i) => `<tr class="click" onclick="openRcpt(${all.indexOf(r)})">
+    <td class="hm">${esc(r.no || '—')}<span class="sub">${fmtDate(r.date)}</span></td>
+    <td>${esc(r.name || '—')}<span class="sub"><span class="sm-only">${esc(r.no || '—')} · ${fmtDate(r.date)} · ${esc(r.for)} · </span><span class="hm">${r.by ? 'received by ' + esc(r.by) : ''}</span><span class="sm-only">${esc(r.method)}</span></span></td>
+    <td class="hm">${esc(r.for)}${r.forSub ? `<span class="sub">${esc(r.forSub)}</span>` : ''}</td>
+    <td class="hm">${esc(r.method || '')}</td>
+    <td class="num">${money(r.amount)}</td></tr>`).join(''));
+  window._rcAll = all;
+  $('#rcEmpty').style.display = rows.length ? 'none' : 'block';
+  if (isOwner()) {
+    const tot = rows.reduce((a,r) => a + r.amount, 0), by = {};
+    rows.forEach(r => by[r.method || 'Other'] = (by[r.method || 'Other'] || 0) + r.amount);
+    const top = Object.entries(by).sort((a,b) => b[1] - a[1]).slice(0, 3).map(([m,v]) => `<div class="stat hm"><span>${esc(m)}</span><b>${money(v)}</b></div>`).join('');
+    setHTML($('#rcStats'), `<div class="stat"><span>Received</span><b>${money(tot)}</b></div><div class="stat"><span>Receipts</span><b>${rows.length}</b></div>` + top);
+  }
+}
+function openRcpt(i){
+  const r = (window._rcAll || [])[i]; if (!r) return;
+  if (r.kind === 'bill') { BILL = r.billId; BPV = {kind:'receipt', pid:r.pid}; show('bill'); if (window.innerWidth <= 700) setTimeout(() => $('#billDoc').scrollIntoView({block:'start'}), 50); return; }
+  openDoc(r.docId); if (cur) showReceipt(r.pid);
+}
+
 /* =================== editor =================== */
 function blankDoc(type){
   const isQ = type === 'Quote';
@@ -1167,7 +1241,7 @@ function newDoc(type, custKey){
   PV = {kind:'invoice'}; fillEditor(); setSeg(false); show('edit');
   if (!custKey) setTimeout(() => { if (document.activeElement === document.body || !document.activeElement) $('#f-cname').focus(); }, 50);
 }
-function openDoc(id){ const d = DOCS.find(x => x.id === id && !x.deleted); if (!d) return; cur = d; backToCust = $('#v-customer').classList.contains('on'); PV = {kind:'invoice'}; fillEditor(); setSeg(false); show('edit'); }
+function openDoc(id){ const d = DOCS.find(x => x.id === id && !x.deleted); if (!d) return; cur = d; backToCust = $('#v-customer').classList.contains('on'); backToRc = $('#v-receipts').classList.contains('on'); PV = {kind:'invoice'}; fillEditor(); setSeg(false); show('edit'); }
 
 const FIELDS = { 'f-number':['number'], 'f-date':['date'], 'f-due':['due'], 'f-status':['status'], 'f-line':['line'],
   'f-cname':['client','name'], 'f-cphone':['client','phone'], 'f-cemail':['client','email'], 'f-caddr':['client','addr'],
